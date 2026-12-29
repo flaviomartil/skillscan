@@ -12,8 +12,12 @@ concurrency:
 
 jobs:
   test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
     permissions:
       contents: read
+      # the only SARIF we ingest into code scanning is this repository's own scan, so the
+      # security page reflects reality instead of the intentionally malicious test corpus
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -33,8 +37,8 @@ jobs:
             python: '3.9'
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version || matrix.python }}
       - run: python -m pip install --upgrade pip
@@ -44,8 +48,13 @@ jobs:
       - run: pytest
       - name: detection quality must not regress
         run: python scripts/check_quality.py
-      - name: dogfood - scan this repo
-        run: skillscan scan . --fail-on high --quiet
+      - name: dogfood - scan this repo (SARIF is the code-scanning source of truth)
+        run: skillscan scan . --fail-on high --quiet --sarif -o .
+      - name: upload self-scan SARIF
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: skillscan-report.sarif
       - name: README claims must stay true
         run: python scripts/verify_readme.py
       - name: zero-dependency claim
@@ -59,8 +68,8 @@ jobs:
       # though the SARIF document itself validates fine
       security-events: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: '3.12' }
       - run: pip install -e .
       - name: run the composite action against the corpus
@@ -70,6 +79,8 @@ jobs:
           fail-on: never
           extra-args: --no-recursive
           install-spec: ''          # already installed by the step above
-      - uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: skillscan-report.sarif
+      # Deliberately NOT uploaded to code scanning: this corpus is synthetic malware, and
+      # ingesting it filled the repository's security page with 67 fake alerts. We validate the
+      # document instead and keep it as an artifact.
+      - name: validate the SARIF document
+        run: python3 scripts/validate_sarif.py skillscan-report.sarif --expect-results 20

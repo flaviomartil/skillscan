@@ -1,0 +1,44 @@
+version: 2
+updates:
+  # The scanner ships zero runtime dependencies, so what actually drifts here is CI.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Dev/tooling extras only (pytest, ruff, PyYAML, Pillow). Nothing in src/ depends on any of
+  # these, which is what the zero-dependency claim in the README is about.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    ignore:
+      # These ceilings exist because the project documents Python 3.9 support and the matrix
+      # runs a 3.9 leg. Each version below is the first release whose PyPI `requires_python`
+      # metadata drops 3.9 (verified against pypi.org JSON, not inferred from changelogs), so a
+      # bump past it breaks a documented guarantee:
+      #   PyYAML 6.0.4 -> >=3.10  (last OK 6.0.3)   | pytest 9.0.0 -> >=3.10  (last 8.4.2)
+      #   setuptools 83.0.0 -> >=3.10 (last 82.0.0) | Pillow 12.0.0 -> >=3.10 (last 11.3.0)
+      # Note the setuptools ceiling: 82.x is fine, 83.0.0 is not, so build-backend bumps must
+      # stay below 83 - a lower bound of >=84.2 also breaks `pip install -e .` on 3.9 legs.
+      # Raise these when 3.9 is deliberately dropped (see docs/releasing.md).
+      - dependency-name: "PyYAML"
+        versions: [">=6.0.4"]
+      - dependency-name: "pytest"
+        versions: [">=9.0.0"]
+      - dependency-name: "setuptools"
+        versions: [">=83.0.0"]
+      - dependency-name: "Pillow"
+        versions: [">=12.0.0"]
